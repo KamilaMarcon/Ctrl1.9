@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sistema de Estoque</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+    body { margin: 0; background: #f2f4f8; color: #333; }
+
+    .container {
+      width: 100%; max-width: 700px; margin: 50px auto;
+      background: #fff; border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1); padding: 30px;
+    }
+
+    h2 { text-align: center; color: #2d3748; }
+    h3 { color: #2563eb; }
+
+    input, select, button {
+      width: 100%; padding: 10px; margin: 8px 0;
+      border: 1px solid #ccc; border-radius: 4px;
+    }
+
+    button {
+      background: #2563eb; color: #fff; border: none; cursor: pointer;
+      transition: 0.2s;
+    }
+
+    button:hover { background: #1d4ed8; }
+
+    .menu {
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-bottom: 20px;
+    }
+
+    .menu button {
+      flex: 1 1 45%; background: #2563eb; color: #fff;
+    }
+
+    .table-container { overflow-x: auto; }
+    table {
+      width: 100%; border-collapse: collapse; margin-top: 15px;
+    }
+    th, td {
+      padding: 8px; text-align: left; border-bottom: 1px solid #ddd;
+    }
+    th { background: #2563eb; color: #fff; }
+
+    .logout { text-align: right; margin-top: 10px; }
+    .logout button { background: #dc2626; }
+
+    canvas { width: 100%; max-height: 300px; }
+
+    .btn-salvar {
+      background: #16a34a;
+      margin-top: 10px;
+    }
+
+    .total-geral {
+      text-align: right;
+      font-weight: bold;
+      color: #1e3a8a;
+      margin-top: 15px;
+    }
+
+    .filtro {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .filtro input {
+      flex: 1;
+      padding: 10px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+    }
+
+    @media (max-width: 600px) {
+      .container { margin: 20px; padding: 20px; }
+      th, td { font-size: 14px; }
+      .filtro { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- LOGIN -->
+  <div class="container" id="login-page">
+    <h2>Login no Sistema</h2>
+    <input type="email" id="email" placeholder="E-mail" required>
+    <input type="password" id="senha" placeholder="Senha" required>
+    <button onclick="login()">Entrar</button>
+  </div>
+
+  <!-- SISTEMA -->
+  <div class="container" id="main-page" style="display:none;">
+    <div class="logout"><button onclick="logout()">Sair</button></div>
+    <h2>Sistema de Estoque</h2>
+
+    <div class="menu">
+      <button onclick="mostrarSecao('cadastro')">➕ Cadastrar</button>
+      <button onclick="mostrarSecao('lista')">📦 Ver Produtos</button>
+      <button onclick="mostrarSecao('grafico')">📊 Ver Gráfico</button>
+      <button onclick="gerarPDF()">🧾 Gerar PDF</button>
+    </div>
+
+    <!-- SEÇÃO CADASTRO -->
+    <div id="secao-cadastro">
+      <h3>Cadastrar Produto</h3>
+      <input type="text" id="nome" placeholder="Nome do Produto">
+      <input type="text" id="categoria" placeholder="Categoria">
+      <input type="text" id="codigo" placeholder="Código do Produto">
+      <input type="number" id="preco" placeholder="Preço">
+      <input type="number" id="quantidade" placeholder="Quantidade">
+      <button onclick="cadastrarProduto()">Salvar Produto</button>
+    </div>
+
+    <!-- SEÇÃO LISTA -->
+    <div id="secao-lista" style="display:none;">
+      <h3>Produtos Cadastrados</h3>
+
+      <!-- Campo de busca -->
+      <div class="filtro">
+        <input type="text" id="filtro" placeholder="Buscar por nome ou categoria..." onkeyup="filtrarProdutos()">
+      </div>
+
+      <div class="table-container">
+        <table id="tabela-produtos">
+          <thead>
+            <tr>
+              <th>Nome</th>
+              <th>Categoria</th>
+              <th>Código</th>
+              <th>Preço (R$)</th>
+              <th>Quantidade</th>
+              <th>Valor Total</th>
+              <th>Ações</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="total-geral" id="total-geral"></div>
+      <button class="btn-salvar" onclick="salvarAlteracoes()">💾 Salvar Alterações</button>
+    </div>
+
+    <!-- SEÇÃO GRÁFICO -->
+    <div id="secao-grafico" style="display:none;">
+      <h3>Gráfico de Estoque (por Categoria)</h3>
+      <canvas id="graficoEstoque"></canvas>
+    </div>
+  </div>
+
+  <script>
+    // ---------------- LOGIN ----------------
+    function login() {
+      const email = document.getElementById("email").value;
+      const senha = document.getElementById("senha").value;
+      if (email === "" || senha === "") {
+        alert("Preencha todos os campos!");
+        return;
+      }
+      localStorage.setItem("usuarioLogado", email);
+      document.getElementById("login-page").style.display = "none";
+      document.getElementById("main-page").style.display = "block";
+      carregarProdutos();
+      atualizarGrafico();
+    }
+
+    function logout() {
+      localStorage.removeItem("usuarioLogado");
+      document.getElementById("login-page").style.display = "block";
+      document.getElementById("main-page").style.display = "none";
+    }
+
+    // ---------------- SEÇÕES ----------------
+    function mostrarSecao(secao) {
+      ["cadastro", "lista", "grafico"].forEach(id => {
+        document.getElementById("secao-" + id).style.display = "none";
+      });
+      document.getElementById("secao-" + secao).style.display = "block";
+      if (secao === "lista") carregarProdutos();
+      if (secao === "grafico") atualizarGrafico();
+    }
+
+    // ---------------- PRODUTOS ----------------
+    function cadastrarProduto() {
+      const nome = document.getElementById("nome").value.trim();
+      const categoria = document.getElementById("categoria").value.trim();
+      const codigo = document.getElementById("codigo").value.trim();
+      const preco = parseFloat(document.getElementById("preco").value);
+      const quantidade = parseInt(document.getElementById("quantidade").value);
+
+      if (!nome || !categoria || !codigo || isNaN(preco) || isNaN(quantidade)) {
+        alert("Preencha todos os campos corretamente!");
+        return;
+      }
+
+      const produtos = JSON.parse(localStorage.getItem("produtos") || "[]");
+      if (produtos.some(p => p.codigo === codigo)) {
+        alert("Código de produto já cadastrado!");
+        return;
+      }
+
+      produtos.push({ nome, categoria, codigo, preco, quantidade });
+      localStorage.setItem("produtos", JSON.stringify(produtos));
+      alert("Produto cadastrado com sucesso!");
+      ["nome", "categoria", "codigo", "preco", "quantidade"].forEach(id => document.getElementById(id).value = "");
+      carregarProdutos();
+      atualizarGrafico();
+    }
+
+    function carregarProdutos() {
+      const tabela = document.querySelector("#tabela-produtos tbody");
+      tabela.innerHTML = "";
+      const produtos = JSON.parse(localStorage.getItem("produtos") || "[]");
+      let totalGeral = 0;
+
+      produtos.forEach((p, i) => {
+        const total = p.preco * p.quantidade;
+        totalGeral += total;
+
+        tabela.innerHTML += `
+          <tr>
+            <td>${p.nome}</td>
+            <td>${p.categoria}</td>
+            <td>${p.codigo}</td>
+            <td><input type="number" step="0.01" value="${p.preco}" id="preco-${i}"></td>
+            <td><input type="number" value="${p.quantidade}" id="quantidade-${i}"></td>
+            <td id="total-${i}">R$ ${total.toFixed(2)}</td>
+            <td><button style="background:#dc2626" onclick="removerProduto(${i})">Excluir</button></td>
+          </tr>`;
+      });
+
+      document.getElementById("total-geral").innerText =
+        "💰 Valor Total do Estoque: R$ " + totalGeral.toFixed(2);
+    }
+
+    // 🔍 FILTRAR PRODUTOS
+    function filtrarProdutos() {
+      const filtro = document.getElementById("filtro").value.toLowerCase();
+      const linhas = document.querySelectorAll("#tabela-produtos tbody tr");
+
+      linhas.forEach(linha => {
+        const nome = linha.cells[0].innerText.toLowerCase();
+        const categoria = linha.cells[1].innerText.toLowerCase();
+        if (nome.includes(filtro) || categoria.includes(filtro)) {
+          linha.style.display = "";
+        } else {
+          linha.style.display = "none";
+        }
+      });
+    }
+
+    function salvarAlteracoes() {
+      const produtos = JSON.parse(localStorage.getItem("produtos") || "[]");
+      let totalGeral = 0;
+
+      produtos.forEach((p, i) => {
+        const novoPreco = parseFloat(document.getElementById(`preco-${i}`).value);
+        const novaQtd = parseInt(document.getElementById(`quantidade-${i}`).value);
+        if (!isNaN(novoPreco)) p.preco = novoPreco;
+        if (!isNaN(novaQtd)) p.quantidade = novaQtd;
+        const novoTotal = p.preco * p.quantidade;
+        totalGeral += novoTotal;
+        document.getElementById(`total-${i}`).innerText = "R$ " + novoTotal.toFixed(2);
+      });
+
+      localStorage.setItem("produtos", JSON.stringify(produtos));
+      document.getElementById("total-geral").innerText =
+        "💰 Valor Total do Estoque: R$ " + totalGeral.toFixed(2);
+      alert("Alterações salvas com sucesso!");
+      atualizarGrafico();
+    }
+
+    function removerProduto(index) {
+      if (confirm("Deseja realmente remover este produto?")) {
+        const produtos = JSON.parse(localStorage.getItem("produtos") || "[]");
+        produtos.splice(index, 1);
+        localStorage.setItem("produtos", JSON.stringify(produtos));
+        carregarProdutos();
+        atualizarGrafico();
+      }
+    }
+
+    // ---------------- PDF ----------------
+    function gerarPDF() {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF();
+      const produtos = JSON.parse(localStorage.getItem("produtos") || "[]");
+
+      doc.text("Relatório de Produtos", 70, 10);
+      let y = 20;
+      let totalGeral = 0;
+      produtos.forEach(p => {
+        const total = p.preco * p.quantidade;
+        totalGeral += total;
+        doc.text(`Nome: ${p.nome} | Cat: ${p.categoria} | Cod: ${p.codigo} | Preço: R$${p.preco.toFixed(2)} | Qtd: ${p.quantidade} | Total: R$${total.toFixed(2)}`, 10, y);
+        y += 10;
+      });
+      doc.text(`TOTAL GERAL: R$ ${totalGeral.toFixed(2)}`, 10, y + 10);
+      doc.save("relatorio_produtos.pdf");
+    }
+
+    // ---------------- GRÁFICO ----------------
+    let grafico = null;
+    function atualizarGrafico() {
+      const produtos = JSON.parse(localStorage.getItem("produtos") || "[]");
+      const categorias = {};
+      produtos.forEach(p => {
+        categorias[p.categoria] = (categorias[p.categoria] || 0) + p.quantidade;
+      });
+
+      const ctx = document.getElementById("graficoEstoque").getContext("2d");
+      if (grafico) grafico.destroy();
+
+      grafico = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: Object.keys(categorias),
+          datasets: [{
+            label: "Quantidade em Estoque",
+            data: Object.values(categorias),
+            backgroundColor: "#2563eb",
+          }]
+        },
+        options: { responsive: true, scales: { y: { beginAtZero: true } } }
+      });
+    }
+
+    // ---------------- AUTO LOGIN ----------------
+    window.onload = () => {
+      const usuario = localStorage.getItem("usuarioLogado");
+      if (usuario) {
+        document.getElementById("login-page").style.display = "none";
+        document.getElementById("main-page").style.display = "block";
+        carregarProdutos();
+        atualizarGrafico();
+      }
+    };
+  </script>
+</body>
+</html>
